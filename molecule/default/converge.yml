@@ -1,0 +1,11 @@
+---
+- name: Converge wireguard
+  hosts: all
+  become: true
+  vars:
+    wireguard_interface: wg-molecule
+    wireguard_addresses:
+      - 192.0.2.1/32
+    wireguard_private_key: "{{ ('WireGuard Molecule fixture' | hash('sha256'))[:32] | b64encode }}"
+  roles:
+    - role: ansible-role-wireguard

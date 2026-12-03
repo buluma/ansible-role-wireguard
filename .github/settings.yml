@@ -1,0 +1,8 @@
+---
+#
+# Ansible managed
+#
+repository:
+  description: Configure WireGuard tunnels on systemd Linux hosts.
+  homepage: https://buluma.github.io/
+  topics: wireguard, networking, vpn, ansible, molecule, playbook

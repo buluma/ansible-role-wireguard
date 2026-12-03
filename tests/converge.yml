@@ -1,0 +1,78 @@
+---
+- name: Test WireGuard on a disposable systemd host
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    wireguard_interface: wg-role-test
+    wireguard_addresses: [10.200.0.1/24, "fd00:200::1/64"]
+    wireguard_listen_port: 51820
+    wireguard_private_key: "{{ lookup('ansible.builtin.password', '/dev/null', length=32) | b64encode }}"
+    wireguard_peers:
+      - public_key: "{{ 'site-test-public-key-placeholder' | b64encode }}"
+        allowed_ips: [10.200.0.2/32, 192.168.40.0/24]
+        endpoint: "192.0.2.2:51820"
+        persistent_keepalive: 25
+      - public_key: "{{ 'mgmt-test-public-key-placeholder' | b64encode }}"
+        allowed_ips: [10.200.0.10/32]
+  pre_tasks:
+    - name: Keep the generated test key stable for both runs
+      ansible.builtin.set_fact:
+        wireguard_private_key: "{{ wireguard_private_key }}"
+      no_log: true
+  tasks:
+    - name: Verify that extra configuration directives are rejected
+      block:
+        - name: Try an endpoint containing a configuration directive
+          ansible.builtin.include_role:
+            name: ansible-role-wireguard
+          vars:
+            wireguard_peers:
+              - public_key: "{{ 'site-test-public-key-placeholder' | b64encode }}"
+                allowed_ips: [10.200.0.2/32]
+                endpoint: |-
+                  192.0.2.2:51820
+                  PrivateKey = invalid
+
+        - name: Fail if the invalid endpoint was accepted
+          ansible.builtin.fail:
+            msg: WireGuard accepted an endpoint with an extra directive.
+      rescue:
+        - name: Verify that the peer validation rejected the endpoint
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == 'Validate WireGuard peers'
+
+    - name: Configure the test interface
+      ansible.builtin.include_role:
+        name: ansible-role-wireguard
+
+    - name: Inspect configuration permissions
+      ansible.builtin.stat:
+        path: /etc/wireguard/wg-role-test.conf
+        get_checksum: false
+      register: wireguard_test_config
+
+    - name: Read live WireGuard peer routes
+      ansible.builtin.command: wg show wg-role-test allowed-ips
+      changed_when: false
+      register: wireguard_test_routes
+
+    - name: Verify configuration permissions and loaded peers
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_config.stat.mode == '0600'
+          - wireguard_test_config.stat.uid == 0
+          - wireguard_test_routes.stdout_lines | length == 2
+          - "'192.168.40.0/24' in wireguard_test_routes.stdout"
+          - "'10.200.0.10/32' in wireguard_test_routes.stdout"
+
+    - name: Reapply the role
+      ansible.builtin.include_role:
+        name: ansible-role-wireguard
+
+    - name: Verify that the configuration and service are unchanged
+      ansible.builtin.assert:
+        that:
+          - not wireguard_config.changed
+          - not wireguard_service.changed

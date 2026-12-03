@@ -1,4 +1,42 @@
-# Ansible role wireguard
+# [Ansible role wireguard](#ansible-role-wireguard)
+
+Configure WireGuard tunnels on systemd Linux hosts.
+
+|GitHub|Issues|Pull Requests|Version|Downloads|
+|------|------|-------------|-------|---------|
+|[![github](https://github.com/buluma/ansible-role-wireguard/actions/workflows/molecule.yml/badge.svg)](https://github.com/buluma/ansible-role-wireguard/actions/workflows/molecule.yml)|[![Issues](https://img.shields.io/github/issues/buluma/ansible-role-wireguard.svg)](https://github.com/buluma/ansible-role-wireguard/issues/)|[![PullRequests](https://img.shields.io/github/issues-pr-closed-raw/buluma/ansible-role-wireguard.svg)](https://github.com/buluma/ansible-role-wireguard/pulls/)|[![Version](https://img.shields.io/github/release/buluma/ansible-role-wireguard.svg)](https://github.com/buluma/ansible-role-wireguard/releases/)|[![Ansible Role](https://img.shields.io/ansible/role/d/buluma/wireguard)](https://galaxy.ansible.com/ui/standalone/roles/buluma/wireguard/documentation)|
+
+## [Example Playbook](#example-playbook)
+
+This example is taken from [`molecule/default/converge.yml`](https://github.com/buluma/ansible-role-wireguard/blob/master/molecule/default/converge.yml). The Molecule workflow runs this scenario.
+
+```yaml
+---
+- name: Converge wireguard
+  hosts: all
+  become: true
+  vars:
+    wireguard_interface: wg-molecule
+    wireguard_addresses:
+      - 192.0.2.1/32
+    wireguard_private_key: "{{ ('WireGuard Molecule fixture' | hash('sha256'))[:32] | b64encode }}"
+  roles:
+    - role: ansible-role-wireguard
+```
+
+The machine needs to be prepared. In CI this is done using [`molecule/default/prepare.yml`](https://github.com/buluma/ansible-role-wireguard/blob/master/molecule/default/prepare.yml):
+
+```yaml
+---
+- name: Prepare Molecule host
+  hosts: all
+  become: true
+  gather_facts: false
+  roles:
+    - role: buluma.bootstrap
+```
+
+## Usage
 
 Configures a WireGuard interface and its explicit peers on Linux with systemd, kernel WireGuard support, and a distribution package that provides `wg-quick@.service`. Run the role with fact gathering and privilege escalation.
 
@@ -13,7 +51,7 @@ Configures a WireGuard interface and its explicit peers on Linux with systemd, k
 
 Configuration is stored as root in `/etc/wireguard/<interface>.conf` with mode `0600` inside a `0700` directory. The role enables the systemd unit at boot and restarts it when the managed configuration changes. Apply tunnel changes over an independent management connection because restarting briefly interrupts the tunnel.
 
-## Site-to-site and management access
+### Site-to-site and management access
 
 The example configures a gateway with a remote site and a roaming management client. Set the vault-backed variables in inventory. Endpoint values are `host:port` or `[IPv6]:port`.
 
@@ -43,10 +81,62 @@ On the remote site, configure the gateway peer with its public key and the gatew
 
 This role owns the interface configuration. Manage forwarding, firewall policy, and LAN return routes separately.
 
-## Test
+### Test
 
 Run the integration playbook from the role directory against a disposable systemd Linux host with WireGuard kernel support and working package repositories. The playbook checks input rejection, file permissions, live peer routes, and repeat-run idempotence.
 
 ```sh
 ANSIBLE_ROLES_PATH=.. ansible-playbook -i <test-inventory> tests/converge.yml
 ```
+
+## [Role Variables](#role-variables)
+
+The default values for the variables are set in [`defaults/main.yml`](https://github.com/buluma/ansible-role-wireguard/blob/master/defaults/main.yml):
+
+```yaml
+---
+wireguard_interface: wg0
+wireguard_packages:
+  - wireguard-tools
+  - "{{ (ansible_facts.os_family == 'RedHat') | ternary('iproute', 'iproute2') }}"
+wireguard_addresses: []
+wireguard_listen_port: null
+wireguard_private_key: ""
+wireguard_peers: []
+```
+
+## [Requirements](#requirements)
+
+- pip packages listed in [requirements.txt](https://github.com/buluma/ansible-role-wireguard/blob/master/requirements.txt).
+
+
+## [Context](#context)
+
+This role is part of many compatible roles. Have a look at [the documentation of these roles](https://buluma.github.io/) for further information.
+
+Here is an overview of related roles:
+
+![dependencies](https://raw.githubusercontent.com/buluma/ansible-role-wireguard/png/requirements.png "Dependencies")
+
+## [Compatibility](#compatibility)
+
+The Molecule workflow targets these [container images](https://hub.docker.com/u/buluma):
+
+|container|tags|
+|---------|----|
+|[EL](https://hub.docker.com/r/buluma/docker-molecule-images)|10, 9|
+|[Debian](https://hub.docker.com/r/buluma/docker-molecule-images)|all|
+|[Fedora](https://hub.docker.com/r/buluma/docker-molecule-images)|44, 43|
+|[Ubuntu](https://hub.docker.com/r/buluma/docker-molecule-images)|all|
+
+The minimum version of Ansible required is 2.19.
+
+If you find issues, please register them on [GitHub](https://github.com/buluma/ansible-role-wireguard/issues).
+
+## [License](#license)
+
+[Apache-2.0](https://github.com/buluma/ansible-role-wireguard/blob/master/LICENSE).
+
+## [Author Information](#author-information)
+
+[buluma](https://buluma.github.io/)

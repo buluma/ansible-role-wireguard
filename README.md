@@ -20,8 +20,26 @@ This example is taken from [`molecule/default/converge.yml`](https://github.com/
     wireguard_addresses:
       - 192.0.2.1/32
     wireguard_private_key: "{{ ('WireGuard Molecule fixture' | hash('sha256'))[:32] | b64encode }}"
-  roles:
-    - role: ansible-role-wireguard
+  tasks:
+    - name: Configure the disposable WireGuard interface
+      block:
+        - name: Apply the WireGuard role
+          ansible.builtin.import_role:
+            name: ansible-role-wireguard
+      rescue:
+        - name: Read the test interface service journal
+          ansible.builtin.command:
+            argv:
+              - journalctl
+              - "--unit=wg-quick@{{ wireguard_interface }}.service"
+              - --no-pager
+              - --lines=30
+          register: wireguard_test_journal
+          changed_when: false
+
+        - name: Report the WireGuard convergence failure
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name }} failed. Service journal: {{ wireguard_test_journal.stdout_lines }}"
 ```
 
 The machine needs to be prepared. In CI this is done using [`molecule/default/prepare.yml`](https://github.com/buluma/ansible-role-wireguard/blob/master/molecule/default/prepare.yml):

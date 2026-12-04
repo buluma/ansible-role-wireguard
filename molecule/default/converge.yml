@@ -14,27 +14,6 @@
           ansible.builtin.import_role:
             name: ansible-role-wireguard
       rescue:
-        - name: Diagnose ip execution in the test container
-          ansible.builtin.command:
-            argv: "{{ item }}"
-          loop:
-            - [namei, -l, /usr/sbin/ip]
-            - [getcap, /usr/sbin/ip]
-            - [findmnt, --target, /usr/sbin/ip]
-            - [rpm, -Vf, /usr/sbin/ip]
-            - [/usr/sbin/ip, -Version]
-            - [systemd-run, --wait, --pipe, /usr/sbin/ip, -Version]
-            - [systemctl, cat, "wg-quick@{{ wireguard_interface }}.service"]
-          register: wireguard_test_ip_diagnostics
-          changed_when: false
-          failed_when: false
-          when: ansible_facts.os_family == 'RedHat'
-
-        - name: Report ip execution diagnostics
-          ansible.builtin.debug:
-            var: wireguard_test_ip_diagnostics.results
-          when: ansible_facts.os_family == 'RedHat'
-
         - name: Read the test interface service journal
           ansible.builtin.command:
             argv:

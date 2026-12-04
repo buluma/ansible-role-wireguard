@@ -41,7 +41,8 @@ jobs:
   molecule:
     needs:
       - lint
-    runs-on: ubuntu-latest
+    # The EL images fail to execute ip from wg-quick on Ubuntu 26.04 runners.
+    runs-on: ${{ (startsWith(matrix.distro.tag, 'almalinux') || startsWith(matrix.distro.tag, 'rockylinux')) && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:

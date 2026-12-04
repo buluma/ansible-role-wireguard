@@ -1,7 +1,7 @@
 ---
 - name: Converge wireguard
   hosts: all
-  become: true
+  remote_user: root
   vars:
     wireguard_interface: wg-molecule
     wireguard_addresses:

@@ -1,0 +1,44 @@
+---
+# Two nodes, each the other's WireGuard peer, on one Docker network.
+# One Debian and one EL node keep CI to a single job and test both package families together.
+dependency:
+  name: galaxy
+  options:
+    role-file: requirements.yml
+    requirements-file: requirements.yml
+lint: |
+  set -e
+  yamllint .
+  ansible-lint
+driver:
+  name: docker
+platforms:
+  - name: wireguard-tunnel-debian13
+    image: "${namespace:-buluma}/docker-molecule-images:debian13"
+    command: /lib/systemd/systemd
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    privileged: true
+    pre_build_image: true
+    docker_networks:
+      - name: wireguard-tunnel
+        ipam_config:
+          - subnet: 198.51.100.0/24
+            gateway: 198.51.100.1
+    networks:
+      - name: wireguard-tunnel
+        ipv4_address: 198.51.100.11
+  - name: wireguard-tunnel-rockylinux10
+    image: "${namespace:-buluma}/docker-molecule-images:rockylinux10"
+    command: /lib/systemd/systemd
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    privileged: true
+    pre_build_image: true
+    networks:
+      - name: wireguard-tunnel
+        ipv4_address: 198.51.100.12
+provisioner:
+  name: ansible

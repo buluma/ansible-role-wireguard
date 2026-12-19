@@ -1,0 +1,92 @@
+---
+- name: Verify
+  hosts: all
+  # Connect as root like converge.yml: sudo fails in some EL test containers.
+  remote_user: root
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - distribution
+  vars:
+    wireguard_test_address: "{{ wireguard_addresses[0] | split('/') | first }}"
+    wireguard_test_ssh_service: "{{ (ansible_facts.os_family == 'Debian') | ternary('ssh', 'sshd') }}"
+
+  tasks:
+    - name: Read the WireGuard interface
+      ansible.builtin.command:
+        argv: [ip, -j, address, show, dev, "{{ wireguard_interface }}"]
+      register: wireguard_test_link
+      changed_when: false
+
+    - name: Read the WireGuard listen port
+      ansible.builtin.command:
+        argv: [wg, show, "{{ wireguard_interface }}", listen-port]
+      register: wireguard_test_port
+      changed_when: false
+
+    - name: Check the tunnel is up with its address and listen port
+      vars:
+        wireguard_test_link_info: "{{ wireguard_test_link.stdout | from_json | first }}"
+      ansible.builtin.assert:
+        that:
+          - "'UP' in wireguard_test_link_info.flags"
+          - wireguard_test_address in wireguard_test_link_info.addr_info | map(attribute='local') | list
+          - wireguard_test_port.stdout == wireguard_listen_port | string
+
+    - name: Check ufw allows SSH and the WireGuard port
+      when:
+        - ansible_facts.os_family == 'Debian'
+      block:
+        - name: Read the ufw rules
+          ansible.builtin.command:
+            argv: [ufw, status]
+          register: wireguard_test_ufw
+          changed_when: false
+
+        - name: Check ufw is active with both rules
+          ansible.builtin.assert:
+            that:
+              - "wireguard_test_ufw.stdout is search('(?m)^Status: active$')"
+              - wireguard_test_ufw.stdout is search('(?m)^22/tcp +ALLOW +Anywhere *$')
+              - wireguard_test_ufw.stdout is search('(?m)^' ~ wireguard_listen_port ~ '/udp +ALLOW +Anywhere *$')
+
+    - name: Check firewalld allows SSH and the WireGuard port
+      when:
+        - ansible_facts.os_family == 'RedHat'
+      block:
+        # The runtime configuration only has the rules after the role's reload.
+        - name: Read the firewalld runtime rules
+          ansible.builtin.command:
+            argv: [firewall-cmd, "{{ item }}"]
+          loop:
+            - --state
+            - --list-services
+            - --list-ports
+          register: wireguard_test_firewalld
+          changed_when: false
+
+        - name: Check firewalld is running with both rules
+          ansible.builtin.assert:
+            that:
+              - wireguard_test_firewalld.results[0].stdout == 'running'
+              - "'ssh' in wireguard_test_firewalld.results[1].stdout.split()"
+              - (wireguard_listen_port ~ '/udp') in wireguard_test_firewalld.results[2].stdout.split()
+
+    - name: Read the SSH service state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, "{{ wireguard_test_ssh_service }}"]
+      register: wireguard_test_sshd
+      changed_when: false
+
+    - name: Check sshd is running
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_sshd.stdout == 'active'
+
+    - name: Check sshd answers on the tunnel address
+      ansible.builtin.wait_for:
+        host: "{{ wireguard_test_address }}"
+        port: 22
+        search_regex: ^SSH-2\.0-OpenSSH
+        timeout: 10

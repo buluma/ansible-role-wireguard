@@ -1,7 +1,8 @@
 ---
 - name: Verify
   hosts: all
-  become: true
+  # Connect as root like converge.yml: sudo fails in some EL test containers.
+  remote_user: root
   gather_facts: false
   vars:
     wireguard_test_config: "/etc/wireguard/{{ wireguard_interface }}.conf"

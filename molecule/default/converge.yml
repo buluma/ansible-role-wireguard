@@ -2,11 +2,6 @@
 - name: Converge wireguard
   hosts: all
   remote_user: root
-  vars:
-    wireguard_interface: wg-molecule
-    wireguard_addresses:
-      - 192.0.2.1/32
-    wireguard_private_key: "{{ ('WireGuard Molecule fixture' | hash('sha256'))[:32] | b64encode }}"
   tasks:
     - name: Configure the disposable WireGuard interface
       block:

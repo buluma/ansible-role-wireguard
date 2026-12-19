@@ -41,8 +41,7 @@ jobs:
   molecule:
     needs:
       - lint
-    # The EL images fail to execute ip from wg-quick on Ubuntu 26.04 runners.
-    runs-on: ${{ (startsWith(matrix.distro.tag, 'almalinux') || startsWith(matrix.distro.tag, 'rockylinux')) && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -91,6 +90,15 @@ jobs:
           }' | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker || true
 
+      # Ubuntu 26.04 runners enforce AppArmor's wg-quick profile. It attaches to
+      # /usr/bin/wg-quick inside the privileged test containers too, and only
+      # allows /usr/bin/ip, so wg-quick cannot execute /usr/sbin/ip in the EL images.
+      - name: Unload the runner's wg-quick AppArmor profile
+        run: |
+          if sudo grep -q '^wg-quick ' /sys/kernel/security/apparmor/profiles; then
+            echo -n wg-quick | sudo tee /sys/kernel/security/apparmor/.remove
+          fi
+
       - name: Install Docker
         uses: docker/setup-buildx-action@v4
 
@@ -123,3 +131,47 @@ jobs:
           ANSIBLE_ROLES_PATH: ${{ github.workspace }}
           image: ${{ matrix.distro.image }}
           tag: ${{ matrix.distro.tag }}
+
+  molecule-tunnel:
+    needs:
+      - lint
+    # The scenario includes an EL node, which needs the same runner as the EL matrix jobs.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          path: ansible-role-wireguard
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Configure Docker for systemd
+        run: |
+          sudo mkdir -p /etc/docker
+          echo '{
+            "features": {
+              "buildkit": true
+            },
+            "exec-opts": ["native.cgroupdriver=systemd"]
+          }' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker || true
+
+      - name: Install Docker
+        uses: docker/setup-buildx-action@v4
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip3 install "ansible==15.0.0" "molecule==26.11.0" "molecule-plugins[docker]==26.11.0" "docker==7.2.0"
+
+      - name: Test the two-node tunnel with molecule
+        run: |
+          cd ansible-role-wireguard
+          molecule test -s tunnel
+        env:
+          PY_COLORS: 1
+          ANSIBLE_FORCE_COLOR: 1
+          ANSIBLE_ROLES_PATH: ${{ github.workspace }}

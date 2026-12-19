@@ -1,0 +1,19 @@
+---
+- name: Prepare Molecule host
+  hosts: all
+  # Connect as root like converge.yml: sudo fails in some EL test containers.
+  remote_user: root
+  gather_facts: false
+  roles:
+    - role: buluma.bootstrap
+  tasks:
+    # Bootstrap installs Python first, so facts are gathered after it.
+    - name: Gather the distribution facts
+      ansible.builtin.setup:
+        gather_subset:
+          - min
+
+    - name: Install ping for the tunnel checks
+      ansible.builtin.package:
+        name: "{{ (ansible_facts.os_family == 'Debian') | ternary('iputils-ping', 'iputils') }}"
+        state: present

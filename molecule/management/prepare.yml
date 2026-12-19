@@ -11,6 +11,15 @@
       ansible.builtin.include_role:
         name: buluma.bootstrap
 
+    # Some test images lack sysctl, unlike an installed host. ufw needs it to enable,
+    # and the Debian 12 ufw package does not depend on procps.
+    - name: Install sysctl
+      ansible.builtin.apt:
+        name: procps
+        state: present
+      when:
+        - ansible_facts.os_family == 'Debian'
+
     - name: Check for the D-Bus socket unit
       ansible.builtin.stat:
         path: /usr/lib/systemd/system/dbus.socket

@@ -1,0 +1,20 @@
+---
+# Proves the README's private management example: this role with buluma.firewall and buluma.openssh.
+dependency:
+  name: galaxy
+  options:
+    role-file: ${MOLECULE_SCENARIO_DIRECTORY}/requirements.yml
+    requirements-file: ${MOLECULE_SCENARIO_DIRECTORY}/requirements.yml
+driver:
+  name: docker
+platforms:
+  - name: "wireguard-management-${image:-fedora}-${tag:-latest}"
+    image: "${namespace:-buluma}/${image:-fedora}:${tag:-latest}"
+    command: /lib/systemd/systemd
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible

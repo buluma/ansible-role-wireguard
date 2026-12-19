@@ -1,0 +1,25 @@
+---
+- name: Prepare Molecule host
+  hosts: all
+  # Connect as root like converge.yml: sudo fails in some EL test containers.
+  remote_user: root
+  gather_facts: false
+  tasks:
+    # include_role, not roles:, so ansible-lint's syntax check does not need
+    # the Galaxy role that Molecule installs from requirements.yml.
+    - name: Bootstrap the container
+      ansible.builtin.include_role:
+        name: buluma.bootstrap
+
+    - name: Check for the D-Bus socket unit
+      ansible.builtin.stat:
+        path: /usr/lib/systemd/system/dbus.socket
+      register: wireguard_test_dbus_socket
+
+    # Some test images leave D-Bus stopped, unlike a booted host. firewalld needs it.
+    - name: Start D-Bus
+      ansible.builtin.systemd_service:
+        name: dbus.socket
+        state: started
+      when:
+        - wireguard_test_dbus_socket.stat.exists

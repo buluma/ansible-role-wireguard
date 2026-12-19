@@ -1,0 +1,23 @@
+---
+- name: Converge the private management example
+  hosts: all
+  remote_user: root
+  vars:
+    # buluma.firewall skips every rule over the docker and community.docker.docker
+    # connections. The Docker API connection reaches the same container, so the
+    # firewall rules are really applied and verify.yml can check them.
+    ansible_connection: community.docker.docker_api
+  # include_role, not roles:, so ansible-lint's syntax check does not need the
+  # Galaxy roles that Molecule installs from requirements.yml.
+  tasks:
+    - name: Apply the WireGuard role
+      ansible.builtin.include_role:
+        name: ansible-role-wireguard
+
+    - name: Apply the firewall role
+      ansible.builtin.include_role:
+        name: buluma.firewall
+
+    - name: Apply the openssh role
+      ansible.builtin.include_role:
+        name: buluma.openssh

@@ -1,0 +1,22 @@
+---
+# Loaded for both converge.yml and verify.yml, so the checks test exactly what was applied.
+# The same settings as the README example. Keys are derived from fixed strings:
+# WireGuard accepts any 32 bytes as a key, and no traffic flows.
+wireguard_interface: wg-mgmt
+wireguard_addresses:
+  - 10.200.0.1/24
+wireguard_listen_port: 51820
+wireguard_private_key: "{{ ('WireGuard Molecule management host' | hash('sha256'))[:32] | b64encode }}"
+wireguard_peers:
+  - public_key: "{{ ('WireGuard Molecule management client' | hash('sha256'))[:32] | b64encode }}"
+    allowed_ips:
+      - 10.200.0.10/32
+
+firewall_services:
+  - name: ssh
+  - name: 51820
+    protocol: udp
+
+# sshd keeps listening on all addresses, so it starts at boot before the tunnel exists.
+openssh_password_authentication: "no"
+openssh_permit_root_login: prohibit-password

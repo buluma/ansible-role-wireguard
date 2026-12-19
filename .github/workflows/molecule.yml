@@ -118,10 +118,8 @@ jobs:
           image: ${{ matrix.distro.image }}
           tag: ${{ matrix.distro.tag }}
 
-      # buluma.firewall selects ufw on EL 9 and 10 but installs firewalld, so the
-      # management example only runs where that role works.
+      # Needs buluma.firewall 26.12.1 or later, which picks firewalld on EL 9 and 10.
       - name: Test the management example with molecule
-        if: ${{ !startsWith(matrix.distro.tag, 'almalinux') && !startsWith(matrix.distro.tag, 'rockylinux') }}
         run: |
           cd ansible-role-wireguard
           molecule test -s management

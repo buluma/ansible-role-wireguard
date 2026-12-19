@@ -94,7 +94,7 @@ custom_message: !unsafe |-
 
   - Leave `openssh_listen_addresses` at its default of all addresses. If sshd listens only on the tunnel address, it fails to start at boot whenever it starts before `wg-quick@<interface>`, and a broken tunnel leaves no way in.
   - buluma.firewall only opens ports. It cannot limit a port to the WireGuard interface or to a source address, so with this example SSH stays reachable on every interface. Keep `ssh` in `firewall_services`, because ufw blocks other incoming connections once it is enabled. To accept SSH only through the tunnel, replace the `ssh` entry with an interface rule managed outside these roles, such as `ufw allow in on wg0 to any port 22 proto tcp`, and apply it from a console in case it locks you out.
-  - buluma.firewall 26.11.0 selects ufw on Rocky Linux and AlmaLinux 9 and 10 but installs firewalld, so the example fails there. It is tested on Debian, Ubuntu and Fedora.
+  - On Rocky Linux and AlmaLinux 9 and 10 it needs buluma.firewall 26.12.1 or later; earlier versions select ufw there but install firewalld. It is tested on Debian, Ubuntu, Fedora, Rocky Linux and AlmaLinux.
 
   The `management` Molecule scenario applies this combination and checks that the tunnel is up, that the active firewall allows SSH and the WireGuard port, and that sshd answers on the tunnel address: `molecule test -s management`.
 

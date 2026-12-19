@@ -1,0 +1,17 @@
+---
+# Loaded for both converge.yml and verify.yml, so the checks test exactly what was applied.
+# Keys are derived from fixed strings: WireGuard accepts any 32 bytes as a key,
+# and no traffic flows, so they only need to be stable and well formed.
+wireguard_interface: wg-molecule
+wireguard_addresses:
+  - 192.0.2.1/32
+wireguard_listen_port: 51820
+wireguard_private_key: "{{ ('WireGuard Molecule fixture' | hash('sha256'))[:32] | b64encode }}"
+wireguard_test_peer_key: "{{ ('WireGuard Molecule peer' | hash('sha256'))[:32] | b64encode }}"
+wireguard_peers:
+  - public_key: "{{ wireguard_test_peer_key }}"
+    allowed_ips:
+      - 198.51.100.0/24
+      - 203.0.113.10/32
+    endpoint: 192.0.2.254:51820
+    persistent_keepalive: 25

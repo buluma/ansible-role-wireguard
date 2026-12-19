@@ -1,0 +1,188 @@
+---
+- name: Verify
+  hosts: all
+  # Connect as root like converge.yml: sudo fails in some EL test containers.
+  remote_user: root
+  gather_facts: false
+  vars:
+    wireguard_test_config: "/etc/wireguard/{{ wireguard_interface }}.conf"
+    wireguard_test_marker: /tmp/wireguard-injected
+
+  tasks:
+    - name: Read the WireGuard service state
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - "{{ item }}"
+          - "wg-quick@{{ wireguard_interface }}.service"
+      loop:
+        - is-enabled
+        - is-active
+      register: wireguard_test_service
+      changed_when: false
+
+    - name: Check the WireGuard service is enabled and running
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_service.results | map(attribute='stdout') | list == ['enabled', 'active']
+
+    - name: Read the WireGuard configuration permissions
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/wireguard
+        - "{{ wireguard_test_config }}"
+      register: wireguard_test_paths
+
+    - name: Check the WireGuard configuration is private to root
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_paths.results[0].stat.isdir
+          - wireguard_test_paths.results[0].stat.mode == '0700'
+          - wireguard_test_paths.results[1].stat.isreg
+          - wireguard_test_paths.results[1].stat.mode == '0600'
+          - wireguard_test_paths.results | map(attribute='stat.pw_name') | unique | list == ['root']
+
+    # The kernel clamps private keys, so wg show can print a different private key
+    # string. Compare the public keys, which identify the same key pair either way.
+    - name: Derive the public key of the configured private key
+      ansible.builtin.command:
+        argv: [wg, pubkey]
+        stdin: "{{ wireguard_private_key }}"
+      register: wireguard_test_expected_public_key
+      changed_when: false
+      no_log: true
+
+    - name: Read the running interface public key
+      ansible.builtin.command:
+        argv: [wg, show, "{{ wireguard_interface }}", public-key]
+      register: wireguard_test_public_key
+      changed_when: false
+
+    - name: Check the interface uses the configured key pair
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_public_key.stdout == wireguard_test_expected_public_key.stdout
+
+    - name: Read the running WireGuard interface
+      ansible.builtin.command:
+        argv: [wg, show, "{{ wireguard_interface }}", "{{ item }}"]
+      loop:
+        - listen-port
+        - peers
+        - allowed-ips
+        - endpoints
+        - persistent-keepalive
+      register: wireguard_test_show
+      changed_when: false
+
+    - name: Check the listen port and the explicit peer
+      vars:
+        wireguard_test_peer: "{{ wireguard_peers[0] }}"
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_show.results[0].stdout == wireguard_listen_port | string
+          - wireguard_test_show.results[1].stdout_lines == [wireguard_test_peer_key]
+          # wg prints allowed IPs in kernel order, so compare them as a set.
+          - (wireguard_test_show.results[2].stdout.split('\t') | last).split(' ') | sort == wireguard_test_peer.allowed_ips | sort
+          - wireguard_test_show.results[3].stdout == wireguard_test_peer_key ~ '\t' ~ wireguard_test_peer.endpoint
+          - wireguard_test_show.results[4].stdout == wireguard_test_peer_key ~ '\t' ~ wireguard_test_peer.persistent_keepalive
+
+    - name: Read the interface addresses and routes
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      loop:
+        - [ip, -o, -4, address, show, dev, "{{ wireguard_interface }}"]
+        - [ip, -4, route, show, dev, "{{ wireguard_interface }}"]
+      register: wireguard_test_ip
+      changed_when: false
+
+    - name: Check the address is assigned and the peer routes are installed
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_ip.results[0].stdout is search(' inet 192\.0\.2\.1/32 ')
+          - wireguard_test_ip.results[1].stdout is search('(?m)^198\.51\.100\.0/24 ')
+          # iproute2 prints a /32 route without its prefix length.
+          - wireguard_test_ip.results[1].stdout is search('(?m)^203\.0\.113\.10(/32)? ')
+
+    - name: Record the applied configuration
+      ansible.builtin.stat:
+        path: "{{ wireguard_test_config }}"
+        get_checksum: true
+      register: wireguard_test_before
+
+    # Each case must stop at the role's validation, before anything is written.
+    # The sentinel fail is not a validation task, so reaching it fails the rescue check.
+    - name: Reject a directive injected through peer allowed IPs
+      block:
+        - name: Apply the role with a newline in allowed IPs
+          ansible.builtin.include_role:
+            name: ansible-role-wireguard
+          vars:
+            wireguard_peers:
+              - public_key: "{{ wireguard_test_peer_key }}"
+                allowed_ips:
+                  - "198.51.100.0/24\nPostUp = touch {{ wireguard_test_marker }}"
+
+        - name: Fail because the injected allowed IPs were accepted
+          ansible.builtin.fail:
+            msg: The role accepted a newline in allowed IPs.
+      rescue:
+        - name: Check the role refused the injected allowed IPs
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name is search('Validate WireGuard peers')
+
+    - name: Reject an unsupported peer setting
+      block:
+        - name: Apply the role with a PostUp-style peer key
+          ansible.builtin.include_role:
+            name: ansible-role-wireguard
+          vars:
+            wireguard_peers:
+              - public_key: "{{ wireguard_test_peer_key }}"
+                allowed_ips:
+                  - 198.51.100.0/24
+                post_up: "touch {{ wireguard_test_marker }}"
+
+        - name: Fail because the unsupported peer setting was accepted
+          ansible.builtin.fail:
+            msg: The role accepted an unsupported peer setting.
+      rescue:
+        - name: Check the role refused the unsupported peer setting
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name is search('Validate WireGuard peers')
+
+    - name: Reject a directive injected through the interface addresses
+      block:
+        - name: Apply the role with a newline in an address
+          ansible.builtin.include_role:
+            name: ansible-role-wireguard
+          vars:
+            wireguard_addresses:
+              - "192.0.2.1/32\nPostUp = touch {{ wireguard_test_marker }}"
+
+        - name: Fail because the injected address was accepted
+          ansible.builtin.fail:
+            msg: The role accepted a newline in an interface address.
+      rescue:
+        - name: Check the role refused the injected address
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name is search('Validate WireGuard interface settings')
+
+    - name: Read the configuration after the rejected runs
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: true
+      loop:
+        - "{{ wireguard_test_config }}"
+        - "{{ wireguard_test_marker }}"
+      register: wireguard_test_after
+
+    - name: Check the rejected runs changed nothing
+      ansible.builtin.assert:
+        that:
+          - wireguard_test_after.results[0].stat.checksum == wireguard_test_before.stat.checksum
+          - not wireguard_test_after.results[1].stat.exists

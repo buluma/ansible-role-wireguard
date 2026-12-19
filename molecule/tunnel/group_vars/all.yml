@@ -1,0 +1,29 @@
+---
+# Loaded for converge.yml and verify.yml. Each node takes its own entry and peers with the other.
+# Private keys are derived from fixed strings. The public keys were computed from them
+# with wg pubkey, because WireGuard clamps private keys; verify.yml rechecks them.
+wireguard_test_nodes:
+  wireguard-tunnel-debian13:
+    seed: WireGuard Molecule tunnel node one
+    public_key: MO0qodD3UPX23UlMszjIxYehU6LExL2oPbFQa1nzuEk=
+    underlay_address: 198.51.100.11
+    tunnel_address: 192.0.2.1
+  wireguard-tunnel-rockylinux10:
+    seed: WireGuard Molecule tunnel node two
+    public_key: pLtDNQICQI7UolQqwFFsdbicEydpcjYz6ZEjdp9Vkxk=
+    underlay_address: 198.51.100.12
+    tunnel_address: 192.0.2.2
+wireguard_test_self: "{{ wireguard_test_nodes[inventory_hostname] }}"
+wireguard_test_peer: "{{ wireguard_test_nodes | dict2items | rejectattr('key', 'equalto', inventory_hostname) | map(attribute='value') | first }}"
+
+wireguard_interface: wg-tunnel
+wireguard_listen_port: 51820
+wireguard_private_key: "{{ (wireguard_test_self.seed | hash('sha256'))[:32] | b64encode }}"
+wireguard_addresses:
+  - "{{ wireguard_test_self.tunnel_address }}/32"
+wireguard_peers:
+  - public_key: "{{ wireguard_test_peer.public_key }}"
+    allowed_ips:
+      - "{{ wireguard_test_peer.tunnel_address }}/32"
+    endpoint: "{{ wireguard_test_peer.underlay_address }}:{{ wireguard_listen_port }}"
+    persistent_keepalive: 5

@@ -1,0 +1,24 @@
+---
+- name: Converge the WireGuard tunnel nodes
+  hosts: all
+  remote_user: root
+  tasks:
+    - name: Configure the disposable WireGuard interface
+      block:
+        - name: Apply the WireGuard role
+          ansible.builtin.import_role:
+            name: ansible-role-wireguard
+      rescue:
+        - name: Read the test interface service journal
+          ansible.builtin.command:
+            argv:
+              - journalctl
+              - "--unit=wg-quick@{{ wireguard_interface }}.service"
+              - --no-pager
+              - --lines=30
+          register: wireguard_test_journal
+          changed_when: false
+
+        - name: Report the WireGuard convergence failure
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name }} failed. Service journal: {{ wireguard_test_journal.stdout_lines }}"
